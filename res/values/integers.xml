@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <integer name="refresh_audio_profile_count">10</integer>
+    <integer name="refresh_audio_profile_gaming_mode_count">10</integer>
+    <integer name="refresh_audio_profile_high_quality_count">10</integer>
+</resources>
