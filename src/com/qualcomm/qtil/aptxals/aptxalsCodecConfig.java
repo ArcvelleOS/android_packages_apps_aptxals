@@ -613,7 +613,7 @@ public class aptxalsCodecConfig {
                 long cs2 = aptxalscodecconfig.mCs2Settings;
                 long cs3 = aptxalscodecconfig.mCs3Settings;
                 Log.i(TAG, "SetSampleRate: Set sample rate to: " + rateVal);
-                updateA2dpCodecConfigPreference(codec, priority, rate, bitsPerSample, channelMode, cs1, cs2, cs3, 0L, false);
+                updateA2dpCodecConfigPreference(codec, priority, rate, bitsPerSample, channelMode, cs1, cs2, cs3, aptxalscodecconfig.mCs4Settings, false);
                 return;
             }
             aptxalscodecconfig = this;
