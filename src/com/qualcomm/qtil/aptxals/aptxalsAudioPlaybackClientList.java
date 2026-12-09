@@ -22,7 +22,6 @@ public class aptxalsAudioPlaybackClientList {
     private List<aptxalsAudioPlaybackClient> mList = new ArrayList();
     private List<String> mAppId96KTrackCache = new ArrayList();
     private List<Integer> mPid96KTrackCache = new ArrayList();
-    private List<Integer> mGamingModeTrackCache = new ArrayList();
 
     private class aptxalsAudioPlaybackClient {
         boolean mActive;
@@ -113,8 +112,8 @@ public class aptxalsAudioPlaybackClientList {
                     String line2 = bufferedReader.readLine();
                     while (line2 != null && line2.length() >= 30) {
                         if (!parseMixerTrack(line2)) {
-                            Log.e(TAG, "GetTrackConfigs: unable to parse mixer track");
-                            return false;
+                            Log.w(TAG, "GetTrackConfigs: ending mixer table on unparsed line: " + line2);
+                            break;
                         }
                         i5++;
                         line2 = bufferedReader.readLine();
@@ -125,8 +124,8 @@ public class aptxalsAudioPlaybackClientList {
                         String line3 = bufferedReader.readLine();
                         while (line3 != null && line3.length() >= 30) {
                             if (!parseMmapPlaybackTrack(line3)) {
-                                Log.e(TAG, "GetTrackConfigs: unable to parse mmap playback track");
-                                return false;
+                                Log.w(TAG, "GetTrackConfigs: ending mmap table on unparsed line: " + line3);
+                                break;
                             }
                             i5++;
                             line3 = bufferedReader.readLine();
@@ -145,8 +144,9 @@ public class aptxalsAudioPlaybackClientList {
                                         break;
                                     }
                                     if (!parseSpatializerTrack(line5)) {
-                                        Log.w(TAG, "GetTrackConfigs: unable to parse spatializer track");
-                                        return false;
+                                        Log.w(TAG, "GetTrackConfigs: ending spatializer table on unparsed line: " + line5);
+                                        z = true;
+                                        break;
                                     }
                                     i5++;
                                     line5 = bufferedReader.readLine();
@@ -205,7 +205,7 @@ public class aptxalsAudioPlaybackClientList {
 
     public boolean IsFocussedAppUsingFastpath() {
         for (aptxalsAudioPlaybackClient client : this.mList) {
-            if (client.mHasFocus && client.mHasFastPath) {
+            if (client.mHasFocus && client.mActive && client.mHasFastPath) {
                 return true;
             }
         }
@@ -270,7 +270,7 @@ public class aptxalsAudioPlaybackClientList {
                     }
                 }
                 client.mPathFound = true;
-                client.mHasFastPath = usesFastPath;
+                client.mHasFastPath = client.mHasFastPath || usesFastPath;
                 client.mSampleRate = sampleRate;
                 client.mAudioFormat = audioFormat;
                 client.mTrackID = trackID;
@@ -428,7 +428,7 @@ public class aptxalsAudioPlaybackClientList {
         for (aptxalsAudioPlaybackClient client : this.mList) {
             if (client != null && client.mPid == pid && ((client.mHasFastPath != usesFastPath && trackID == client.mTrackID) || (client.mSampleRate != sampleRate && trackID > client.mTrackID))) {
                 client.mPathFound = true;
-                client.mHasFastPath = usesFastPath;
+                client.mHasFastPath = client.mHasFastPath || usesFastPath;
                 client.mSampleRate = sampleRate;
                 client.mTrackID = trackID;
                 client.mSpatializerTrack = spatializerTrack;
@@ -561,14 +561,13 @@ public class aptxalsAudioPlaybackClientList {
         return false;
     }
 
-    public void SetUsedGamingMode(int pid) {
-        if (!this.mGamingModeTrackCache.contains(Integer.valueOf(pid))) {
-            this.mGamingModeTrackCache.add(Integer.valueOf(pid));
+    public boolean hasActivePlayback(String packageName) {
+        for (aptxalsAudioPlaybackClient client : mList) {
+            if (client.mActive && packageName.equals(client.mAppId)) {
+                return true;
+            }
         }
-    }
-
-    public boolean GetUsedGamingMode(int pid) {
-        return this.mGamingModeTrackCache.contains(Integer.valueOf(pid));
+        return false;
     }
 
     public void dump(PrintWriter pw) {
@@ -577,10 +576,10 @@ public class aptxalsAudioPlaybackClientList {
         if (this.mList.size() < 1) {
             return;
         }
-        pw.println("FastPath\tSpatial\tSampleRate\tAudioFormat\tTrackID\tUsed96K\tUsedGamingMode\tActive\tFocus\tPid\tProcessName\t");
+        pw.println("FastPath\tSpatial\tSampleRate\tAudioFormat\tTrackID\tUsed96K\tActive\tFocus\tPid\tProcessName\t");
         for (aptxalsAudioPlaybackClient client : this.mList) {
             String str = "yes";
-            StringBuilder sbAppend = new StringBuilder().append("").append(client.mHasFastPath ? "yes" : "  ").append("\t\t").append(client.mSpatializerTrack).append("\t").append(client.mSampleRate).append("\t\t").append(String.format("0x%08X", Integer.valueOf(client.mAudioFormat))).append("\t").append(client.mTrackID).append("\t").append(GetUsed96K(client.mPid, client.mAppId) ? "yes" : "  ").append("\t").append(GetUsedGamingMode(client.mPid) ? "yes" : "  ").append("\t\t").append(client.mActive ? "yes" : "  ").append("\t");
+            StringBuilder sbAppend = new StringBuilder().append("").append(client.mHasFastPath ? "yes" : "  ").append("\t\t").append(client.mSpatializerTrack).append("\t").append(client.mSampleRate).append("\t\t").append(String.format("0x%08X", Integer.valueOf(client.mAudioFormat))).append("\t").append(client.mTrackID).append("\t").append(GetUsed96K(client.mPid, client.mAppId) ? "yes" : "  ").append("\t").append(client.mActive ? "yes" : "  ").append("\t");
             if (!client.mHasFocus) {
                 str = "  ";
             }

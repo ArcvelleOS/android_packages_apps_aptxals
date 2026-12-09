@@ -64,6 +64,8 @@ public class aptxalsAudioMonitor extends Handler {
     private String mFocusedPackageName = "";
     private String mPrevFocusedPackageName = "";
     private String mProfilePref = "";
+    private boolean mFocusedPackageUsedGamingMode = false;
+    private boolean mPlaybackConfigPending = false;
     private boolean mIsSpatializerEnabled = false;
     private boolean mIsSpatializerAvailable = false;
     private boolean mIsHeadTrackerAvailable = false;
@@ -286,6 +288,8 @@ public class aptxalsAudioMonitor extends Handler {
             this.mFocusedPackageName = "";
             this.mPrevFocusedPackageName = "";
             this.mProfilePref = "";
+            this.mFocusedPackageUsedGamingMode = false;
+            this.mPlaybackConfigPending = false;
             if (this.mAudioPlaybackClientList != null) {
                 this.mAudioPlaybackClientList.Clear();
             }
@@ -437,10 +441,17 @@ public class aptxalsAudioMonitor extends Handler {
                             setGameAudioRecording(EVENT_RECORDING_CONFIG_CHANGED);
                         }
                     }
+                    boolean packageChanged = !this.mFocusedPackageName.equals(this.mPrevFocusedPackageName);
+                    if (packageChanged) {
+                        this.mProfilePref = mApp.mProfilePrefFile.CheckPrefMap(this.mFocusedPackageName);
+                        this.mPrevFocusedPackageName = this.mFocusedPackageName;
+                        this.mFocusedPackageUsedGamingMode = false;
+                        this.mFocusedAppUsingFastMixer = false;
+                        this.mFocusedAppUsingHighSampleRate = false;
+                    }
                     if (!this.mAudioPlaybackClientList.IsEmpty()) {
-                        if (!this.mFocusedPackageName.equals(this.mPrevFocusedPackageName)) {
-                            this.mProfilePref = mApp.mProfilePrefFile.CheckPrefMap(this.mFocusedPackageName);
-                            this.mPrevFocusedPackageName = this.mFocusedPackageName;
+                        if (this.mPlaybackConfigPending && !packageChanged) {
+                            return;
                         }
                         boolean aptXAdaptiveSelected = mApp.IsAptXAdaptiveSelected();
                         boolean aptXAdaptiveLeSelected2 = mApp.IsAptXAdaptiveLeSelected();
@@ -464,40 +475,35 @@ public class aptxalsAudioMonitor extends Handler {
                                 if ((this.mProfilePref.equals(HIGH_QUALITY) || this.mProfilePref.equals(AUTO_ADJUST) || getAudioProfileOverride.equals(HIGH_QUALITY)) && mApp.Is96KSampleRateAvailable() && ((aptXAdaptiveSelected || aptXAdaptiveLeSelected) && (this.mAudioPlaybackClientList.IsFocussedAppUsingHighSampleRate() || this.mAudioPlaybackClientList.GetUsed96K(process.pid, this.mFocusedPackageName)))) {
                                     this.mFocusedAppUsingFastMixer = false;
                                     this.mFocusedAppUsingHighSampleRate = true;
-                                    setSampleRate(96000);
                                     setAudioProfileHighQuality(false, this.mForegroundAppSpatialAudioTrack);
+                                    setSampleRate(96000);
                                     this.mAudioPlaybackClientList.SetUsed96K(process.pid, this.mFocusedPackageName);
                                     return;
                                 }
                             }
-                            if (!getAudioProfileOverride.equals(HIGH_QUALITY) && (getAudioProfileOverride.equals(GAMING_MODE) || this.mProfilePref.equals(GAMING_MODE) || (this.mProfilePref.equals(AUTO_ADJUST) && (this.mAudioPlaybackClientList.IsFocussedAppUsingFastpath() || this.mAudioPlaybackClientList.GetUsedGamingMode(process.pid) || (mApp.IsSpatializerMonitorEnabled() && aptXAdaptiveSelected && this.mIsSpatializerEnabled && this.mIsHeadTrackerAvailable && mAppSpatialAudioTrack))))) {
+                            if (!getAudioProfileOverride.equals(HIGH_QUALITY) && (getAudioProfileOverride.equals(GAMING_MODE) || this.mProfilePref.equals(GAMING_MODE) || (this.mProfilePref.equals(AUTO_ADJUST) && (this.mAudioPlaybackClientList.IsFocussedAppUsingFastpath() || this.mFocusedPackageUsedGamingMode || (mApp.IsSpatializerMonitorEnabled() && aptXAdaptiveSelected && this.mIsSpatializerEnabled && this.mIsHeadTrackerAvailable && mAppSpatialAudioTrack))))) {
                                 this.mFocusedAppUsingFastMixer = true;
                                 this.mFocusedAppUsingHighSampleRate = false;
+                                this.mFocusedPackageUsedGamingMode = this.mAudioPlaybackClientList.hasActivePlayback(this.mFocusedPackageName);
                                 setAudioProfileGamingMode(getUsedGameAudioRecording, mAppSpatialAudioTrack);
                                 if (aptXAdaptiveSelected || aptXAdaptiveLeSelected) {
                                     setSampleRate(48000);
-                                }
-                                if (!getAudioProfileOverride.equals(GAMING_MODE) && !this.mProfilePref.equals(GAMING_MODE)) {
-                                    if (!aptXAdaptiveSelected || !this.mIsSpatializerEnabled || !this.mIsHeadTrackerAvailable || !mAppSpatialAudioTrack) {
-                                        this.mAudioPlaybackClientList.SetUsedGamingMode(process.pid);
-                                        return;
-                                    }
-                                    return;
                                 }
                                 return;
                             }
                             if (!getAudioProfileOverride.equals(GAMING_MODE) && (this.mProfilePref.equals(HIGH_QUALITY) || this.mProfilePref.equals(AUTO_ADJUST) || getAudioProfileOverride.equals(HIGH_QUALITY))) {
                                 this.mFocusedAppUsingFastMixer = false;
                                 this.mFocusedAppUsingHighSampleRate = false;
-                                if (aptXAdaptiveSelected || aptXAdaptiveLeSelected) {
-                                    if (!mApp.IsAptxAdaptiveR2x2Supported() || !mApp.IsSampleRateCapabilityAvailable(44100)) {
-                                        setSampleRate(48000);
-                                    } else {
-                                        this.mForegroundAppAudioFormat16bit = this.mAudioPlaybackClientList.IsForegroundAppAudioFormat16bit();
-                                        setSampleRate(44100);
-                                    }
+                                boolean useLossless44100 = (aptXAdaptiveSelected || aptXAdaptiveLeSelected)
+                                        && mApp.IsAptxAdaptiveR2x2Supported()
+                                        && mApp.IsSampleRateCapabilityAvailable(44100);
+                                if (useLossless44100) {
+                                    this.mForegroundAppAudioFormat16bit = this.mAudioPlaybackClientList.IsForegroundAppAudioFormat16bit();
                                 }
                                 setAudioProfileHighQuality(this.mForegroundAppAudioFormat16bit, this.mForegroundAppSpatialAudioTrack);
+                                if (aptXAdaptiveSelected || aptXAdaptiveLeSelected) {
+                                    setSampleRate(useLossless44100 ? 44100 : 48000);
+                                }
                                 return;
                             }
                             aptXSelected2 = false;
@@ -506,9 +512,17 @@ public class aptxalsAudioMonitor extends Handler {
                             this.mFocusedAppWithAudioPlayback = false;
                             this.mForegroundAppAudioFormat16bit = false;
                             this.mBackgroundAppAudioFormat16bit = false;
-                            if (mApp.IsSpatializerMonitorEnabled() && aptXAdaptiveSelected && this.mIsSpatializerEnabled && this.mIsHeadTrackerAvailable && this.mBackgroundAppActiveSpatialAudioTrack) {
-                                setAudioProfileGamingMode(getUsedGameAudioRecording, this.mBackgroundAppActiveSpatialAudioTrack);
-                                if (aptXAdaptiveSelected) {
+                            String getAudioProfileOverride = mApp.GetAudioProfileOverride();
+                            boolean keepFocusedGamingMode = !getAudioProfileOverride.equals(HIGH_QUALITY)
+                                    && (getAudioProfileOverride.equals(GAMING_MODE)
+                                        || this.mProfilePref.equals(GAMING_MODE)
+                                        || (this.mProfilePref.equals(AUTO_ADJUST)
+                                            && this.mFocusedPackageUsedGamingMode));
+                            if (keepFocusedGamingMode || (mApp.IsSpatializerMonitorEnabled() && aptXAdaptiveSelected && this.mIsSpatializerEnabled && this.mIsHeadTrackerAvailable && this.mBackgroundAppActiveSpatialAudioTrack)) {
+                                this.mFocusedAppUsingFastMixer = keepFocusedGamingMode;
+                                this.mFocusedAppUsingHighSampleRate = false;
+                                setAudioProfileGamingMode(getUsedGameAudioRecording, keepFocusedGamingMode ? mAppSpatialAudioTrack : this.mBackgroundAppActiveSpatialAudioTrack);
+                                if (aptXAdaptiveSelected || (keepFocusedGamingMode && aptXAdaptiveLeSelected2)) {
                                     setSampleRate(48000);
                                     return;
                                 }
@@ -520,23 +534,24 @@ public class aptxalsAudioMonitor extends Handler {
                                 if (this.mAudioPlaybackClientList.GetUsed96K(process.pid, this.mFocusedPackageName) || this.mAudioPlaybackClientList.IsBackgroundAppActiveUsed96K() || (mApp.GetSampleRate().equals("96000") && !this.mAudioPlaybackClientList.IsBackgroundAppActiveNotUsed96K())) {
                                     this.mFocusedAppUsingFastMixer = false;
                                     this.mFocusedAppUsingHighSampleRate = true;
-                                    setSampleRate(96000);
                                     setAudioProfileHighQuality(false, this.mBackgroundAppActiveSpatialAudioTrack);
+                                    setSampleRate(96000);
                                     return;
                                 }
                                 z = false;
                             }
                             this.mFocusedAppUsingFastMixer = z;
                             this.mFocusedAppUsingHighSampleRate = z;
-                            if (aptXAdaptiveSelected || aptXAdaptiveLeSelected2) {
-                                if (!mApp.IsAptxAdaptiveR2x2Supported() || !mApp.IsSampleRateCapabilityAvailable(44100)) {
-                                    setSampleRate(48000);
-                                } else {
-                                    this.mBackgroundAppAudioFormat16bit = this.mAudioPlaybackClientList.IsBackgroundAppActiveAudioFormat16bit();
-                                    setSampleRate(44100);
-                                }
+                            boolean useLossless44100 = (aptXAdaptiveSelected || aptXAdaptiveLeSelected2)
+                                    && mApp.IsAptxAdaptiveR2x2Supported()
+                                    && mApp.IsSampleRateCapabilityAvailable(44100);
+                            if (useLossless44100) {
+                                this.mBackgroundAppAudioFormat16bit = this.mAudioPlaybackClientList.IsBackgroundAppActiveAudioFormat16bit();
                             }
                             setAudioProfileHighQuality(this.mBackgroundAppAudioFormat16bit, this.mBackgroundAppActiveSpatialAudioTrack);
+                            if (aptXAdaptiveSelected || aptXAdaptiveLeSelected2) {
+                                setSampleRate(useLossless44100 ? 44100 : 48000);
+                            }
                             return;
                         }
                     } else {
@@ -598,6 +613,10 @@ public class aptxalsAudioMonitor extends Handler {
         Log.i(TAG, "handlePlaybackConfigChanged");
         if (config == null || config.size() == 0) {
             Log.i(TAG, "AudioPlaybackConfiguration empty config");
+            this.mAudioPlaybackClientList.Clear();
+            this.mFocusedPackageUsedGamingMode = false;
+            this.mPlaybackConfigPending = false;
+            removeMessages(EVENT_PLAYBACK_CONFIG_CHANGED);
             return;
         }
         this.mAudioPlaybackClientList.Clear();
@@ -614,13 +633,18 @@ public class aptxalsAudioMonitor extends Handler {
                 this.mAudioPlaybackClientList.Add(pid, appId, isActive);
             }
         }
+        if (!this.mAudioPlaybackClientList.hasActivePlayback(this.mFocusedPackageName)) {
+            this.mFocusedPackageUsedGamingMode = false;
+        }
         if (this.mAudioPlaybackClientList.IsEmpty()) {
+            this.mPlaybackConfigPending = false;
             return;
         }
         boolean trackConfigAvailable = this.mAudioPlaybackClientList.GetTrackConfigs();
         if (trackConfigAvailable) {
             boolean allTracksAvailable = this.mAudioPlaybackClientList.AreAllTracksAvailable();
             if (allTracksAvailable) {
+                this.mPlaybackConfigPending = false;
                 Log.i(TAG, "audio flinger has " + this.mAudioPlaybackClientList.Count() + " tracks, checking for focussed app");
                 checkFocusedProcess();
                 return;
@@ -629,6 +653,7 @@ public class aptxalsAudioMonitor extends Handler {
         }
         Log.w(TAG, "audio track config not available, trying again");
         if (retryCount < 17) {
+            this.mPlaybackConfigPending = true;
             removeMessages(EVENT_PLAYBACK_CONFIG_CHANGED);
             Message msg = obtainMessage(EVENT_PLAYBACK_CONFIG_CHANGED);
             msg.arg1 = retryCount + EVENT_RECORDING_CONFIG_CHANGED;
@@ -644,6 +669,7 @@ public class aptxalsAudioMonitor extends Handler {
                 return;
             }
         }
+        this.mPlaybackConfigPending = false;
         Log.w(TAG, "not able to reconcile audio config with audio flinger dumpsys");
         if (!this.mAudioPlaybackClientList.IsEmpty()) {
             Log.i(TAG, "audio flinger has " + this.mAudioPlaybackClientList.Count() + " tracks, checking for focussed app");
