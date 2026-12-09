@@ -346,11 +346,10 @@ public class aptxalsLeAudioCodecConfig {
             Log.e(TAG, "No selectable caps available, unable to switch");
             return;
         }
-        if (this.mLeAudioCurrentOutputCodecConfig == null && this.mLeAudioCurrentInputCodecConfig == null) {
-            Log.e(TAG, "SetSampleRate: mLeAudioCurrentOutputCodecConfig and mLeAudioCurrentInputCodecConfig is null");
+        if (this.mLeAudioCurrentOutputCodecConfig == null) {
+            Log.e(TAG, "SetSampleRate: no current output codec");
             return;
         }
-        this.mLeAudioCurrentOutputCodecConfig.getCodecType();
         switch (sampleRateValue) {
             case 8000:
                 sampleRate = 1;
