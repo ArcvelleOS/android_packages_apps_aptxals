@@ -624,10 +624,6 @@ public class aptxalsApplication extends Application {
         if (this.mBTControl == null || this.mForcedGamingMode) {
             return;
         }
-        String newRate = "" + rate;
-        if (this.mBTControl.GetSampleRate().equals(newRate)) {
-            return;
-        }
         this.mBTControl.SetSampleRate(rate);
     }
 

@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothCodecConfig;
 import android.bluetooth.BluetoothCodecStatus;
 import android.bluetooth.BluetoothDevice;
 import android.content.Context;
+import android.os.SystemClock;
 import android.util.Log;
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -52,6 +53,10 @@ public class aptxalsCodecConfig {
     private final long AUDIO_PROFILE_SCAN_CONTROL = 32768;
     private BluetoothA2dp mA2dp = null;
     private BluetoothDevice mActiveDevice = null;
+    private String mLastCs4DeviceAddress = null;
+    private static final long SAMPLE_RATE_PENDING_WINDOW_MS = 2000L;
+    private int mPendingSampleRateMask = 0;
+    private long mPendingSampleRateTimeMs = 0L;
     private int mCodecType = CODEC_TYPE_NONE;
     private BluetoothCodecConfig mPreviousCodecConfig = null;
     private BluetoothCodecConfig mCurrentCodecConfig = null;
@@ -139,6 +144,21 @@ public class aptxalsCodecConfig {
         this.mCs3Settings = 0L;
         this.mCs2Settings = 0L;
         this.mActiveDevice = null;
+        this.mLastCs4DeviceAddress = null;
+        this.mPendingSampleRateMask = 0;
+        this.mPendingSampleRateTimeMs = 0L;
+    }
+
+    private boolean hasPendingSampleRate() {
+        if (this.mPendingSampleRateMask == 0) {
+            return false;
+        }
+        if ((SystemClock.elapsedRealtime() - this.mPendingSampleRateTimeMs) >= SAMPLE_RATE_PENDING_WINDOW_MS) {
+            this.mPendingSampleRateMask = 0;
+            this.mPendingSampleRateTimeMs = 0L;
+            return false;
+        }
+        return true;
     }
 
     public void GetA2dpActiveDevice(BluetoothDevice device) {
@@ -154,6 +174,10 @@ public class aptxalsCodecConfig {
         Boolean isActiveDevice = Boolean.valueOf(aptxalsBTControl.mAdapter.getActiveDevices(2).contains(device));
         if (isActiveDevice.booleanValue()) {
             Log.i(TAG, "GetA2dpActiveDevice set active device for " + device + " " + device.getName());
+            if (!device.equals(this.mActiveDevice)) {
+                this.mPendingSampleRateMask = 0;
+                this.mCurrentCodecConfig = null;
+            }
             this.mActiveDevice = device;
         }
     }
@@ -208,13 +232,28 @@ public class aptxalsCodecConfig {
             Log.e(TAG, "GetA2dpCodecConfig: codecStatus null");
             return;
         }
+        long prevCs4Settings = this.mCs4Settings;
+        boolean pendingAdaptiveRate = hasPendingSampleRate()
+                && this.mActiveDevice.getAddress().equals(this.mLastCs4DeviceAddress)
+                && this.mCodecType == aptxalsUIDefs.SOURCE_CODEC_TYPE_APTX_ADAPTIVE;
+        this.mPreviousCodecConfig = this.mCurrentCodecConfig;
         this.mCurrentCodecConfig = codecStatus.getCodecConfig();
         if (this.mCurrentCodecConfig != null) {
+            if (this.mCodecType != this.mCurrentCodecConfig.getCodecType()
+                    || this.mCurrentCodecConfig.getSampleRate() == this.mPendingSampleRateMask) {
+                this.mPendingSampleRateMask = 0;
+                this.mPendingSampleRateTimeMs = 0L;
+            }
             this.mCodecType = this.mCurrentCodecConfig.getCodecType();
             this.mCs4Settings = this.mCurrentCodecConfig.getCodecSpecific4();
             this.mCs3Settings = this.mCurrentCodecConfig.getCodecSpecific3();
             this.mCs2Settings = this.mCurrentCodecConfig.getCodecSpecific2();
             if (this.mCurrentCodecConfig.getCodecType() == aptxalsUIDefs.SOURCE_CODEC_TYPE_APTX_ADAPTIVE) {
+                // Some rate-change callbacks omit CS4 entirely. A reported profile is authoritative.
+                if (pendingAdaptiveRate && this.mCs4Settings == 0L) {
+                    this.mCs4Settings = prevCs4Settings;
+                }
+                this.mLastCs4DeviceAddress = this.mActiveDevice.getAddress();
                 this.mCs2Settings |= 1;
                 String getAptxAdaptive96KHzSampleRate = this.mApp.GetAptxAdaptive96KHzSampleRate();
                 boolean zEquals = getAptxAdaptive96KHzSampleRate.equals("ON");
@@ -577,6 +616,9 @@ public class aptxalsCodecConfig {
             Log.e(TAG, "No selectable caps available, unable to switch");
             return;
         }
+        if (aptxalscodecconfig.mCurrentCodecConfig == null) {
+            return;
+        }
         int codec = aptxalscodecconfig.mCurrentCodecConfig.getCodecType();
         switch (rateVal) {
             case 44100:
@@ -601,19 +643,23 @@ public class aptxalsCodecConfig {
                 Log.e(TAG, "invalid sample rate: " + rateVal);
                 return;
         }
-        if (aptxalscodecconfig.mCurrentCodecConfig.getSampleRate() == rate) {
+        int effectiveRate = hasPendingSampleRate()
+                ? mPendingSampleRateMask : mCurrentCodecConfig.getSampleRate();
+        if (effectiveRate == rate) {
             return;
         }
         for (BluetoothCodecConfig config : selectableCapabilities2) {
-            if (codec == config.getCodecType()) {
+            if (codec == config.getCodecType() && (config.getSampleRate() & rate) != 0) {
                 int priority = aptxalscodecconfig.mCurrentCodecConfig.getCodecPriority();
                 int bitsPerSample = aptxalscodecconfig.mCurrentCodecConfig.getBitsPerSample();
                 int channelMode = aptxalscodecconfig.mCurrentCodecConfig.getChannelMode();
                 long cs1 = aptxalscodecconfig.mCurrentCodecConfig.getCodecSpecific1();
                 long cs2 = aptxalscodecconfig.mCs2Settings;
                 long cs3 = aptxalscodecconfig.mCs3Settings;
+                aptxalscodecconfig.mPendingSampleRateMask = rate;
+                aptxalscodecconfig.mPendingSampleRateTimeMs = SystemClock.elapsedRealtime();
                 Log.i(TAG, "SetSampleRate: Set sample rate to: " + rateVal);
-                updateA2dpCodecConfigPreference(codec, priority, rate, bitsPerSample, channelMode, cs1, cs2, cs3, 0L, false);
+                updateA2dpCodecConfigPreference(codec, priority, rate, bitsPerSample, channelMode, cs1, cs2, cs3, aptxalscodecconfig.mCs4Settings, false);
                 return;
             }
             aptxalscodecconfig = this;
@@ -788,7 +834,9 @@ public class aptxalsCodecConfig {
             return;
         }
         int priority = this.mCurrentCodecConfig.getCodecPriority();
-        int sampleRate = this.mCurrentCodecConfig.getSampleRate();
+        int sampleRate = hasPendingSampleRate()
+                ? this.mPendingSampleRateMask
+                : this.mCurrentCodecConfig.getSampleRate();
         int bitsPerSample = this.mCurrentCodecConfig.getBitsPerSample();
         int channelMode = this.mCurrentCodecConfig.getChannelMode();
         long cs1 = this.mCurrentCodecConfig.getCodecSpecific1();
@@ -800,8 +848,7 @@ public class aptxalsCodecConfig {
 
     private void updateA2dpCodecConfigPreference(int codecType, int codecPriority, int sampleRate, int bitsPerSample, int channelMode, long codecSpecific1, long codecSpecific2, long codecSpecific3, long codecSpecific4, boolean surpressLog) {
         int prevCodecType = this.mCurrentCodecConfig.getCodecType();
-        this.mPreviousCodecConfig = this.mCurrentCodecConfig;
-        this.mCurrentCodecConfig = new BluetoothCodecConfig.Builder().setCodecType(codecType).setCodecPriority(codecPriority).setSampleRate(sampleRate).setBitsPerSample(bitsPerSample).setChannelMode(channelMode).setCodecSpecific1(codecSpecific1).setCodecSpecific2(codecSpecific2).setCodecSpecific3(codecSpecific3).setCodecSpecific4(codecSpecific4).build();
+        BluetoothCodecConfig requestedConfig = new BluetoothCodecConfig.Builder().setCodecType(codecType).setCodecPriority(codecPriority).setSampleRate(sampleRate).setBitsPerSample(bitsPerSample).setChannelMode(channelMode).setCodecSpecific1(codecSpecific1).setCodecSpecific2(codecSpecific2).setCodecSpecific3(codecSpecific3).setCodecSpecific4(codecSpecific4).build();
         if (this.mA2dp == null) {
             Log.e(TAG, "updateA2dpCodecConfigPreference : mA2dp is null");
             return;
@@ -822,7 +869,7 @@ public class aptxalsCodecConfig {
             if (prevCodecType != codecType) {
                 Log.i(TAG, "Changing codec type from " + getCodecName(prevCodecType) + " to " + getCodecName(codecType));
             }
-            this.mA2dp.setCodecConfigPreference(this.mActiveDevice, this.mCurrentCodecConfig);
+            this.mA2dp.setCodecConfigPreference(this.mActiveDevice, requestedConfig);
         }
     }
 
